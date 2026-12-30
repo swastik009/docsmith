@@ -196,6 +196,13 @@ The **debounce** prevents a snapshot from being created if another snapshot was 
 taken within the last N seconds (default: 30). This avoids flooding the version history
 when a user is rapidly typing and saving.
 
+An edit saved inside the window is not lost. It has no version yet, but Docsmith
+versions it before the next save outside the window, or a restore, replaces it. To
+version it right away, call `article.save_version!(author: current_user)`.
+
+Auto-saved versions have no author. Calling `save_version!` with an author or summary
+right after one records a new, attributed version even though the content is the same.
+
 You can also call `auto_save_version!` directly:
 
 ```ruby
@@ -453,10 +460,20 @@ run are preserved verbatim.
 
 ```ruby
 result.to_html
-# => '<div class="docsmith-diff">
-#      <ins class="docsmith-addition">Ruby</ins>
-#      <del class="docsmith-deletion">Python</del>
-#    </div>'
+# => '<div class="docsmith-diff">I like <del class="docsmith-deletion">Python</del><ins class="docsmith-addition">Ruby</ins> a lot</div>'
+```
+
+The whole document is included, HTML-escaped. Line breaks are plain newlines, so style it
+with `.docsmith-diff { white-space: pre-wrap; }`.
+
+To render a content type yourself:
+
+```ruby
+class MyRenderer
+  def render_html(edits, old_content, new_content) = "..."
+end
+
+Docsmith.configure { |c| c.register_diff_renderer(:markdown, MyRenderer) }
 ```
 
 ### to_json output
@@ -582,14 +599,17 @@ comment.resolved_at         # => Time
 
 ### Migrate comments between versions
 
-When a new version is saved, document-level comments from the previous version can be
-migrated forward:
+Copy comment threads, replies included, from one version to another. Running it again only
+copies what is new:
 
 ```ruby
 article.migrate_comments!(from: 2, to: 3)
-# Copies document-level (non-range) comments from v2 to v3.
-# Range comments are not migrated — their offsets may no longer be valid.
 ```
+
+Range comments are re-anchored. `anchor_data["status"]` tells you how it went: `active`
+(did not move), `drifted` (found at a new position) or `orphaned` (the text is gone; also
+fires `:comment_orphaned`). If the exact text was deleted but appears elsewhere, the
+comment drifts to the nearest match.
 
 ---
 
@@ -671,7 +691,12 @@ Docsmith::VersionManager.tag!(doc, version: 1, name: "golden", author: nil)
 | `default_debounce` | `30` | Seconds between auto-saves |
 | `max_versions` | `nil` | Max snapshots per document; `nil` = unlimited |
 | `content_extractor` | `nil` | Global proc overriding `content_field` |
-| `table_prefix` | `"docsmith"` | Table name prefix |
+
+**Deleting records:** destroying a record destroys its document, versions and comments.
+Soft deletes that keep the row (`discard`, `paranoia`) keep the history.
+
+**Immutability:** changing a saved version raises `ActiveRecord::ReadOnlyRecord`, except for
+`change_summary` and `metadata`. `update_column` and raw SQL bypass this.
 
 **Error classes:**
 

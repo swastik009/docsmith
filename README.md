@@ -2,13 +2,13 @@
 
 [![Gem Version](https://badge.fury.io/rb/docsmith.svg)](https://rubygems.org/gems/docsmith)
 [![Ruby](https://img.shields.io/badge/ruby-%3E%3D%203.1-CC342D.svg)](https://www.ruby-lang.org)
-[![Rails](https://img.shields.io/badge/activerecord-%7E%3E%207.0-CC0000.svg)](https://rubyonrails.org)
+[![Rails](https://img.shields.io/badge/activerecord-7.0%20to%208.1-CC0000.svg)](https://rubyonrails.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 
 Docsmith adds snapshot-based versioning, format-aware diffs, and inline comments to any
 ActiveRecord model — with zero system dependencies.
 
-Requires **Ruby >= 3.1** and **ActiveRecord ~> 7.0**. Works with or without Rails: the
+Requires **Ruby >= 3.1** and **ActiveRecord 7.0 to 8.1**. Works with or without Rails: the
 only runtime dependencies are `activerecord`, `activesupport`, and `diff-lcs`.
 
 > **Upgrading from 0.1.x?** 0.2.0 contains breaking changes to both JSON exports and to
@@ -59,7 +59,7 @@ Diff any two versions:
 result = article.diff_from(1)
 
 result.stats       # => {"insertions"=>1, "deletions"=>0, "replacements"=>1, "total"=>2}
-result.to_html     # <ins>/<del> markup
+result.to_html     # full document with <ins>/<del> markup
 result.as_json     # canonical payload — identical standalone or nested
 
 result.changes

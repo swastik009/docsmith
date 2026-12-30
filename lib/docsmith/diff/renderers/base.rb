@@ -77,22 +77,48 @@ module Docsmith
           edits
         end
 
-        # Renders grouped edits as an HTML diff representation.
+        # Renders edits as HTML, inside the unchanged text when both contents are given.
         #
         # @param edits [Array<Hash>]
+        # @param old_content [String, nil]
+        # @param new_content [String, nil]
         # @return [String] HTML string
-        def render_html(edits)
-          lines = edits.map do |edit|
-            case edit[:type]
-            when :insert  then insertion(edit[:new][:text])
-            when :delete  then deletion(edit[:old][:text])
-            when :replace then deletion(edit[:old][:text]) + insertion(edit[:new][:text])
-            end
-          end
-          %(<div class="docsmith-diff">#{lines.join("\n")}</div>)
+        def render_html(edits, old_content = nil, new_content = nil)
+          body = if old_content && new_content
+                   in_context(edits, old_content, new_content)
+                 else
+                   edits.map { |edit| markup(edit) }.join("\n")
+                 end
+          %(<div class="docsmith-diff">#{body}</div>)
         end
 
         private
+
+        # Text between edits differs between the sides only in whitespace the
+        # tokenizer skips. The longer side keeps the space around a deleted word.
+        def in_context(edits, old_content, new_content)
+          old_pos = new_pos = 0
+          html = +""
+          edits.each do |edit|
+            html << unchanged(old_content[old_pos...edit[:old][:start]], new_content[new_pos...edit[:new][:start]])
+            html << markup(edit)
+            old_pos = edit[:old][:end]
+            new_pos = edit[:new][:end]
+          end
+          html << unchanged(old_content[old_pos..], new_content[new_pos..])
+        end
+
+        def unchanged(old_text, new_text)
+          CGI.escapeHTML([new_text, old_text].max_by(&:length))
+        end
+
+        def markup(edit)
+          case edit[:type]
+          when :insert  then insertion(edit[:new][:text])
+          when :delete  then deletion(edit[:old][:text])
+          when :replace then deletion(edit[:old][:text]) + insertion(edit[:new][:text])
+          end
+        end
 
         def insertion(text)
           %(<ins class="docsmith-addition">#{CGI.escapeHTML(text.to_s)}</ins>)

@@ -4,6 +4,42 @@ All notable changes to this project will be documented here.
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Changed: check before upgrading
+
+- **Destroying a record now destroys its history.** Rows were left orphaned before.
+  Soft deletes that keep the row are unaffected.
+- **Saved versions are read-only**, except `change_summary` and `metadata`.
+- `diff.to_html` returns the whole document instead of only the changed fragments. Style it
+  with `white-space: pre-wrap`. Custom renderers that take only the edits still work.
+- `save_version!` with an author or summary creates a version when the latest one is an
+  anonymous auto-save of the same content. It returned `nil` and lost the author before.
+
+### Added
+
+- Rails 8.0 and 8.1 support.
+- `config.register_diff_renderer`, which was documented but missing.
+
+### Fixed
+
+- Saving failed permanently once `max_versions` had pruned a version. Restores now prune too.
+- Auto-save raised, and blocked the record's own save, when the content was empty.
+- The last edit inside a debounce window could be overwritten without ever being versioned.
+- Concurrent or stale saves failed with "Version number has already been taken".
+- `restore_version!` failed on fields that are not columns, such as Action Text, after
+  already creating the version. It is now all or nothing.
+- `migrate_comments!` dropped replies, duplicated comments when re-run, and could attach a
+  comment to the wrong occurrence of a repeated word.
+- `record.dup` wrote into the original record's history.
+- `Document.from_record` always set `content_type` to markdown, ignoring the configuration.
+  Documents it already created keep the wrong type.
+
+### Removed
+
+- `config.table_prefix`, which never did anything. Setting it now only warns.
+- `AutoSave.call` and the unused `branch`, `conflicts` and `merge_result` event fields.
+
 ## [0.2.0] - 2026-07-26
 
 ### Added

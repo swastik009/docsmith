@@ -12,6 +12,13 @@ module Docsmith
     def self.included(base)
       base.extend(ClassMethods)
       base.after_save(:_docsmith_auto_save_callback)
+      base.after_destroy(:_docsmith_destroy_history)
+    end
+
+    # A dup is a new record: it must not write into the original's history.
+    def initialize_dup(other)
+      super
+      @_docsmith_document = nil
     end
 
     module ClassMethods
@@ -35,7 +42,8 @@ module Docsmith
     end
 
     # Create a new DocumentVersion snapshot of this record's content.
-    # Returns nil if content is identical to the latest version.
+    # Returns nil if content is identical to the latest version, unless that
+    # version is an anonymous auto-save and an author or summary is given.
     # Raises Docsmith::InvalidContentField if content_field returns a non-String
     # and no content_extractor is configured.
     #
@@ -52,9 +60,9 @@ module Docsmith
       )
     end
 
-    # Debounced auto-save. Returns nil if debounce window has not elapsed
-    # OR content is unchanged. Both non-save cases return nil.
-    # auto_save: false in config causes this to always return nil.
+    # Debounced auto-save. Returns nil if auto_save is off, the content is
+    # unchanged, or the debounce window has not elapsed. In the last case the edit
+    # is held on the document and versioned before anything overwrites it.
     #
     # @param author [Object, nil]
     # @return [Docsmith::DocumentVersion, nil]
@@ -62,8 +70,11 @@ module Docsmith
       config = self.class.docsmith_resolved_config
       return nil unless config[:auto_save]
 
-      _sync_docsmith_content!
-      Docsmith::AutoSave.call(_docsmith_document, author: author, config: config)
+      debounced = _sync_docsmith_content!(config)
+      doc       = _docsmith_document
+      return nil if debounced || (doc.content.empty? && doc.last_versioned_at.nil?)
+
+      Docsmith::VersionManager.save!(doc, author: author, config: config)
     end
 
     # @return [ActiveRecord::Relation<Docsmith::DocumentVersion>] ordered by version_number
@@ -83,8 +94,7 @@ module Docsmith
     end
 
     # Restore to a previous version. Creates a new version with the old content.
-    # Syncs restored content back to the model's content_field via update_column
-    # (bypasses after_save to prevent a duplicate auto-save).
+    # A debounced edit that has no version yet is versioned first, not lost.
     # Never mutates existing versions.
     #
     # @param number [Integer] version_number to restore from
@@ -92,15 +102,14 @@ module Docsmith
     # @return [Docsmith::DocumentVersion]
     # @raise [Docsmith::VersionNotFound]
     def restore_version!(number, author:)
-      result = Docsmith::VersionManager.restore!(
-        _docsmith_document,
-        version: number,
-        author:  author,
-        config:  self.class.docsmith_resolved_config
-      )
-      field = self.class.docsmith_resolved_config[:content_field]
-      update_column(field, _docsmith_document.reload.content)
-      result
+      config = self.class.docsmith_resolved_config
+      self.class.transaction(requires_new: true) do
+        doc = _docsmith_document.reload
+        _version_pending_content!(config)
+        version = Docsmith::VersionManager.restore!(doc, version: number, author: author, config: config)
+        _write_docsmith_content!(config[:content_field], version.content)
+        version
+      end
     end
 
     # Tag a specific version. Names are unique per document.
@@ -212,21 +221,14 @@ module Docsmith
 
     private
 
-    # Finds or creates the shadow Docsmith::Document for this record.
-    # Cached in @_docsmith_document after first lookup.
     def _docsmith_document
-      config = self.class.docsmith_resolved_config
-      @_docsmith_document ||= Docsmith::Document.find_or_create_by!(subject: self) do |doc|
-        doc.content_type = config[:content_type].to_s
-        doc.title        = respond_to?(:title) ? title.to_s : self.class.name
-      end
+      @_docsmith_document ||= Docsmith::Document.from_record(self)
     end
 
     # Reads content from the model via content_extractor or content_field,
     # validates it is a String, then syncs to the shadow document's content column.
-    def _sync_docsmith_content!
-      config = self.class.docsmith_resolved_config
-
+    # @return [Boolean] whether the debounce window is still open
+    def _sync_docsmith_content!(config = self.class.docsmith_resolved_config)
       raw = if config[:content_extractor]
               config[:content_extractor].call(self)
             else
@@ -240,13 +242,46 @@ module Docsmith
           "Use content_extractor: ->(record) { ... } for non-string fields."
       end
 
-      _docsmith_document.update_column(:content, raw.to_s)
+      doc       = _docsmith_document.reload
+      debounced = Docsmith::AutoSave.within_debounce?(doc, config)
+      _version_pending_content!(config) unless debounced || doc.content == raw.to_s
+      doc.update_column(:content, raw.to_s)
+      debounced
+    end
+
+    # Versions an edit that was debounced and so exists only in document.content.
+    # No-op when that content is already the latest version.
+    # ponytail: created_at is the flush time, not the edit time; store the edit
+    # time on the document if that gap ever matters.
+    def _version_pending_content!(config)
+      return if _docsmith_document.last_versioned_at.nil?
+
+      Docsmith::VersionManager.save!(_docsmith_document, author: nil, config: config)
+    end
+
+    # Columns are written directly. Anything else (Action Text, store accessors)
+    # goes through its setter, with auto-save muted.
+    def _write_docsmith_content!(field, content)
+      return update_column(field, content) if has_attribute?(field)
+
+      @_docsmith_restoring = true
+      public_send("#{field}=", content)
+      save!(validate: false)
+    ensure
+      @_docsmith_restoring = false
     end
 
     def _docsmith_auto_save_callback
-      auto_save_version!
+      auto_save_version! unless @_docsmith_restoring
     rescue Docsmith::InvalidContentField
       nil
+    end
+
+    # Soft-delete gems run destroy callbacks but keep the row; keep history then.
+    def _docsmith_destroy_history
+      return if self.class.unscoped.exists?(id)
+
+      Docsmith::Document.where(subject: self).destroy_all
     end
   end
 end
