@@ -5,8 +5,10 @@ module Docsmith
   # The Versionable mixin delegates here after resolving the shadow document.
   # Always receives a Docsmith::Document instance.
   module VersionManager
-    # Create a new DocumentVersion snapshot.
-    # Returns nil if content is identical to the latest version (string == check).
+    # Snapshot document.content as a new version.
+    #
+    # Returns nil if the content matches the latest version, unless that version
+    # is an anonymous auto-save and this call supplies an author or summary.
     #
     # @param document [Docsmith::Document]
     # @param author [Object, nil]
@@ -14,36 +16,14 @@ module Docsmith
     # @param config [Hash] resolved config
     # @return [Docsmith::DocumentVersion, nil]
     def self.save!(document, author:, summary: nil, config: nil)
-      config  ||= Configuration.resolve({}, Docsmith.configuration)
-      current   = document.content.to_s
-      latest    = document.document_versions.last
+      content = document.content.to_s
+      version = create_version!(document, content: content, author: author, summary: summary, config: config) do |latest|
+        anonymous = latest && latest.author_id.nil? && latest.change_summary.nil?
+        latest&.content == content && !(anonymous && (author || summary))
+      end
+      return unless version
 
-      return nil if latest && latest.content == current
-
-      next_num = document.versions_count + 1
-
-      version = DocumentVersion.create!(
-        document:       document,
-        version_number: next_num,
-        content:        current,
-        content_type:   document.content_type,
-        author:         author,
-        change_summary: summary,
-        metadata:       {}
-      )
-
-      document.update_columns(
-        versions_count:    next_num,
-        last_versioned_at: Time.current
-      )
-      document.versions_count = next_num
-
-      prune_if_needed!(document, version, config) if config[:max_versions]
-
-      record = document.subject || document
-      Events::Notifier.instrument(:version_created,
-        record: record, document: document, version: version, author: author)
-
+      notify(:version_created, document, version, author)
       version
     end
 
@@ -57,33 +37,13 @@ module Docsmith
     # @return [Docsmith::DocumentVersion] the new version
     # @raise [Docsmith::VersionNotFound]
     def self.restore!(document, version:, author:, config: nil)
-      config      ||= Configuration.resolve({}, Docsmith.configuration)
-      from_version  = document.document_versions.find_by(version_number: version)
+      from_version = document.document_versions.find_by(version_number: version)
       raise VersionNotFound, "Version #{version} not found on this document" unless from_version
 
-      next_num = document.versions_count + 1
+      new_version = create_version!(document, content: from_version.content, author: author,
+                                              summary: "Restored from v#{version}", config: config)
 
-      new_version = DocumentVersion.create!(
-        document:       document,
-        version_number: next_num,
-        content:        from_version.content,
-        content_type:   document.content_type,
-        author:         author,
-        change_summary: "Restored from v#{version}",
-        metadata:       {}
-      )
-
-      document.update_columns(
-        content:           from_version.content,
-        versions_count:    next_num,
-        last_versioned_at: Time.current
-      )
-
-      record = document.subject || document
-      Events::Notifier.instrument(:version_restored,
-        record: record, document: document, version: new_version,
-        author: author, from_version: from_version)
-
+      notify(:version_restored, document, new_version, author, from_version: from_version)
       new_version
     end
 
@@ -111,33 +71,65 @@ module Docsmith
         author:   author
       )
 
-      record = document.subject || document
-      Events::Notifier.instrument(:version_tagged,
-        record: record, document: document, version: version_record,
-        author: author, tag_name: name)
+      notify(:version_tagged, document, version_record, author, tag_name: name)
 
       tag
     end
 
-    def self.prune_if_needed!(document, new_version, config)
-      max = config[:max_versions]
-      return unless max && document.versions_count > max
+    # The only place versions are created. The document row lock serializes
+    # writers; `latest` is read with a lock too, so MySQL's REPEATABLE READ
+    # cannot serve a stale one. The savepoint undoes everything if pruning raises.
+    #
+    # @yieldparam latest [Docsmith::DocumentVersion, nil]
+    # @yieldreturn [Boolean] true to skip creating a version
+    def self.create_version!(document, content:, author:, summary:, config:)
+      config ||= Configuration.resolve({}, Docsmith.configuration)
 
-      tagged_ids      = VersionTag.where(document_id: document.id).select(:version_id)
-      oldest_untagged = document.document_versions
-                                .where.not(id: tagged_ids)
-                                .where.not(id: new_version.id)
-                                .first
+      DocumentVersion.transaction(requires_new: true) do
+        count  = Document.lock.where(id: document.id).pick(:versions_count).to_i
+        latest = DocumentVersion.lock.where(document_id: document.id).order(version_number: :desc).first
+        next if block_given? && yield(latest)
 
-      unless oldest_untagged
+        version = DocumentVersion.create!(
+          document:       document,
+          version_number: (latest&.version_number || 0) + 1,
+          content:        content,
+          content_type:   document.content_type,
+          author:         author,
+          change_summary: summary,
+          metadata:       {}
+        )
+        count += 1
+        count -= prune!(version, count, config[:max_versions]) if config[:max_versions]
+        document.update_columns(content: content, versions_count: count, last_versioned_at: Time.current)
+        version
+      end
+    end
+    private_class_method :create_version!
+
+    # @return [Integer] number of versions removed
+    def self.prune!(new_version, count, max)
+      return 0 if count <= max
+
+      tagged_ids = VersionTag.where(document_id: new_version.document_id).select(:version_id)
+      stale      = DocumentVersion.where(document_id: new_version.document_id)
+                                  .where.not(id: tagged_ids)
+                                  .where.not(id: new_version.id)
+                                  .order(:version_number).limit(count - max).to_a
+      if stale.empty?
         raise MaxVersionsExceeded,
-          "All #{document.versions_count} versions are tagged. Cannot prune to stay within " \
+          "All #{count - 1} existing versions are tagged. Cannot prune to stay within " \
           "max_versions: #{max}. Remove a tag or increase max_versions."
       end
 
-      oldest_untagged.destroy!
-      document.update_column(:versions_count, document.versions_count - 1)
+      stale.each(&:destroy!).size
     end
-    private_class_method :prune_if_needed!
+    private_class_method :prune!
+
+    def self.notify(event, document, version, author, **extra)
+      Events::Notifier.instrument(event, record: document.subject || document,
+        document: document, version: version, author: author, **extra)
+    end
+    private_class_method :notify
   end
 end

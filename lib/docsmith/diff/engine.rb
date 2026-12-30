@@ -25,7 +25,9 @@ module Docsmith
             content_type: content_type,
             from_version: version_a.version_number,
             to_version:   version_b.version_number,
-            changes:      changes
+            changes:      changes,
+            old_content:  version_a.content.to_s,
+            new_content:  version_b.content.to_s
           )
         end
       end

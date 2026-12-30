@@ -10,6 +10,12 @@ require "generators/docsmith/install/install_generator"
 # untestable: railties is what provides "rails/generators", and it was not a
 # development dependency, so the migration template had no coverage at all.
 RSpec.describe Docsmith::Generators::InstallGenerator do
+  # Independent of the database the suite itself runs on.
+  before do
+    config = instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, adapter: "sqlite3")
+    allow(ActiveRecord::Base).to receive(:connection_db_config).and_return(config)
+  end
+
   around do |example|
     Dir.mktmpdir("docsmith-generator") do |dir|
       @destination = dir

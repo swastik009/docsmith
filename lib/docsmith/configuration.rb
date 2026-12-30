@@ -43,8 +43,7 @@ module Docsmith
     }.freeze
 
     attr_accessor :default_content_field, :default_content_type, :auto_save,
-                  :default_debounce, :max_versions, :content_extractor,
-                  :table_prefix
+                  :default_debounce, :max_versions, :content_extractor
 
     # Controls how HtmlRenderer emits stored content for html documents.
     #
@@ -70,9 +69,20 @@ module Docsmith
       @default_debounce      = DEFAULTS[:debounce]
       @max_versions          = DEFAULTS[:max_versions]
       @content_extractor     = DEFAULTS[:content_extractor]
-      @table_prefix          = "docsmith"
       @html_sanitizer        = nil
       @hooks                 = Hash.new { |h, k| h[k] = [] }
+    end
+
+    # Never had any effect. Kept so 0.2.0 initializers that set it still boot.
+    def table_prefix=(_value)
+      warn "[docsmith] config.table_prefix has no effect and will be removed"
+    end
+
+    # Use a custom class for Diff::Result#to_html on this content type.
+    # @param content_type [String, Symbol]
+    # @param renderer_class [Class] responds to #render_html(edits, old_content, new_content)
+    def register_diff_renderer(content_type, renderer_class)
+      Diff::Renderers::Registry.register(content_type, renderer_class)
     end
 
     # Register a synchronous callback for a named event.

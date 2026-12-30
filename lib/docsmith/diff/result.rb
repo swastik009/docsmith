@@ -25,11 +25,15 @@ module Docsmith
       # @param from_version [Integer]
       # @param to_version [Integer]
       # @param changes [Array<Hash>]
-      def initialize(content_type:, from_version:, to_version:, changes:)
+      # @param old_content [String, nil] with new_content, lets to_html show unchanged text
+      # @param new_content [String, nil]
+      def initialize(content_type:, from_version:, to_version:, changes:, old_content: nil, new_content: nil)
         @content_type = content_type
         @from_version = from_version
         @to_version   = to_version
         @changes      = changes
+        @old_content  = old_content
+        @new_content  = new_content
       end
 
       # @return [Integer] number of pure insertions
@@ -62,9 +66,14 @@ module Docsmith
         }
       end
 
-      # @return [String] HTML diff representation
+      # The whole document as escaped HTML, with edits in <ins>/<del>.
+      # @return [String]
       def to_html
-        Renderers::Registry.for(content_type).new.render_html(changes)
+        renderer = Renderers::Registry.for(content_type).new
+        # Custom renderers written for 0.2.0 take only the edits.
+        return renderer.render_html(changes) if renderer.method(:render_html).arity == 1
+
+        renderer.render_html(changes, @old_content, @new_content)
       end
 
       # The canonical JSON representation, and the single source of truth for it.

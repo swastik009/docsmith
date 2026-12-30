@@ -2,10 +2,9 @@
 
 module Docsmith
   module Comments
-    # Migrates top-level comments from one version to another.
-    # Document-level comments are copied as-is.
-    # Range-anchored comments are re-anchored using Anchor.migrate;
-    # orphaned comments fire the :comment_orphaned event.
+    # Copies comment threads from one version to another, re-anchoring range
+    # comments. Safe to re-run: a copy remembers its original in
+    # anchor_data["source_comment_id"], so existing copies are skipped.
     class Migrator
       class << self
         # @param document [Docsmith::Document]
@@ -15,48 +14,50 @@ module Docsmith
         def migrate!(document, from:, to:)
           from_version = Docsmith::DocumentVersion.find_by!(document: document, version_number: from)
           to_version   = Docsmith::DocumentVersion.find_by!(document: document, version_number: to)
-          new_content  = to_version.content.to_s
+          edits        = Docsmith::Diff.between(from_version, to_version).changes
+          existing     = to_version.comments.to_a.index_by { |c| source_id(c) }
+          by_parent    = from_version.comments.order(:id).group_by(&:parent_id)
 
-          from_version.comments.top_level.each do |comment|
-            new_anchor_data = migrate_anchor(comment, new_content)
-
-            new_comment = Comment.create!(
-              version:          to_version,
-              author_type:      comment.author_type,
-              author_id:        comment.author_id,
-              body:             comment.body,
-              anchor_type:      comment.anchor_type,
-              anchor_data:      new_anchor_data,
-              resolved:         comment.resolved,
-              resolved_by_type: comment.resolved_by_type,
-              resolved_by_id:   comment.resolved_by_id,
-              resolved_at:      comment.resolved_at
-            )
-
-            if orphaned?(comment, new_anchor_data)
-              Events::Notifier.instrument(:comment_orphaned,
-                record:   document.subject || document,
-                document: document,
-                version:  to_version,
-                author:   nil,
-                comment:  new_comment
-              )
-            end
-          end
+          Comment.transaction { copy(by_parent, nil, nil, to_version, edits, existing) }
         end
 
         private
 
-        # @return [Hash] migrated anchor_data
-        def migrate_anchor(comment, new_content)
-          return comment.anchor_data if comment.anchor_type == "document"
-
-          Anchor.migrate(new_content, comment.anchor_data)
+        def copy(by_parent, old_parent_id, new_parent, to_version, edits, existing)
+          by_parent.fetch(old_parent_id, []).each do |comment|
+            copied = existing[source_id(comment)] || copy_one(comment, new_parent, to_version, edits)
+            copy(by_parent, comment.id, copied, to_version, edits, existing)
+          end
         end
 
-        # @return [Boolean]
-        def orphaned?(comment, new_anchor_data)
-          comment.anchor_type == "range" && new_anchor_data["status"] == Anchor::ORPHANED
+        def copy_one(comment, parent, to_version, edits)
+          anchor = anchor_hash(comment)
+          anchor = Anchor.migrate(to_version.content.to_s, anchor, edits: edits) if comment.anchor_type == "range"
+
+          copied = Comment.create!(
+            comment.attributes.except("id", "created_at", "updated_at").merge(
+              "version_id"  => to_version.id,
+              "parent_id"   => parent&.id,
+              "anchor_data" => anchor.merge("source_comment_id" => source_id(comment))
+            )
+          )
+          notify_orphaned(copied) if anchor["status"] == Anchor::ORPHANED
+          copied
+        end
+
+        def source_id(comment)
+          anchor_hash(comment)["source_comment_id"] || comment.id
+        end
+
+        # Rows written with a pre-serialized String read back as a String.
+        def anchor_hash(comment)
+          comment.anchor_data.is_a?(Hash) ? comment.anchor_data : {}
+        end
+
+        def notify_orphaned(comment)
+          document = comment.version.document
+          Events::Notifier.instrument(:comment_orphaned, record: document.subject || document,
+            document: document, version: comment.version, author: nil, comment: comment)
         end
       end
     end

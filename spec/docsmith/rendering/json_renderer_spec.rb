@@ -38,7 +38,7 @@ RSpec.describe Docsmith::Rendering::JsonRenderer do
     end
 
     it "emits author as nil when there is no author" do
-      version.update!(author: nil)
+      version.author = nil
       expect(renderer.to_h(version)["author"]).to be_nil
     end
 

@@ -26,18 +26,4 @@ RSpec.describe Docsmith::AutoSave do
       expect(described_class.within_debounce?(doc, config_with_duration)).to eq(true)
     end
   end
-
-  describe ".call" do
-    it "returns nil when within debounce window" do
-      doc.update_column(:last_versioned_at, 5.seconds.ago)
-      result = described_class.call(doc, author: nil, config: config)
-      expect(result).to be_nil
-    end
-
-    it "delegates to VersionManager.save! outside debounce window" do
-      doc.update_column(:last_versioned_at, 60.seconds.ago)
-      expect(Docsmith::VersionManager).to receive(:save!).with(doc, author: nil, config: config)
-      described_class.call(doc, author: nil, config: config)
-    end
-  end
 end

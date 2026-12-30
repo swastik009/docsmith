@@ -7,12 +7,11 @@ module Docsmith
     # Extra fields by event:
     #   version_restored → from_version
     #   version_tagged   → tag_name
-    #   comment_added/orphaned → comment  (Phase 3)
-    #   branch_created/merged  → branch   (Phase 4)
+    #   comment_added/orphaned → comment
     Event = Struct.new(
       :record, :document, :version, :author,
       :from_version, :tag_name,
-      :comment, :branch, :conflicts, :merge_result,
+      :comment,
       keyword_init: true
     )
   end
