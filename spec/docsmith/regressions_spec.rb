@@ -186,6 +186,17 @@ RSpec.describe "0.2.1 regressions" do
     expect(Docsmith::Comments::Comment.count).to eq(0)
   end
 
+  it "creates documents from records with the configured content type" do
+    manual.docsmith_config { content_type :html }
+    post = manual.create!(body: "<p>a</p>")
+    expect(Docsmith::Document.from_record(post).content_type).to eq("html")
+    expect(post.save_version!(author: user).content_type).to eq("html")
+
+    # Not Versionable: falls back to the global default
+    Docsmith.configure { |c| c.default_content_type = :json }
+    expect(Docsmith::Document.from_record(user).content_type).to eq("json")
+  end
+
   it "does not share history between a record and its dup" do
     post = Post.create!(body: "a")
     copy = post.dup.tap(&:save!)

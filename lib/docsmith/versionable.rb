@@ -221,16 +221,8 @@ module Docsmith
 
     private
 
-    # Finds or creates the shadow Docsmith::Document. Creation locks this
-    # record's row so concurrent first saves cannot create two documents.
     def _docsmith_document
-      @_docsmith_document ||= Docsmith::Document.find_by(subject: self) || self.class.transaction do
-        self.class.unscoped.lock.where(self.class.primary_key => id).pick(self.class.primary_key)
-        Docsmith::Document.find_or_create_by!(subject: self) do |doc|
-          doc.content_type = self.class.docsmith_resolved_config[:content_type].to_s
-          doc.title        = respond_to?(:title) ? title.to_s : self.class.name
-        end
-      end
+      @_docsmith_document ||= Docsmith::Document.from_record(self)
     end
 
     # Reads content from the model via content_extractor or content_field,
