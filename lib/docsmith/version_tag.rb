@@ -1,10 +1,7 @@
 # frozen_string_literal: true
 
 module Docsmith
-  # Named label on a DocumentVersion.
-  # Tag names are unique per document (not per version) — enforced at DB level
-  # via the unique index on [document_id, name] in docsmith_version_tags.
-  # document_id is denormalized on this table to enable that DB-level constraint.
+  # Names are unique per document; document_id is duplicated here so the DB can enforce it.
   class VersionTag < ActiveRecord::Base
     self.table_name = "docsmith_version_tags"
 

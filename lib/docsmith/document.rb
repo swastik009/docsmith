@@ -1,14 +1,7 @@
 # frozen_string_literal: true
 
 module Docsmith
-  # AR model backed by docsmith_documents.
-  # Serves as both a standalone versioned document and the shadow record
-  # auto-created when Docsmith::Versionable is included on any AR model.
-  #
-  # Shadow record lifecycle:
-  #   include Docsmith::Versionable on Article → first save_version! call does:
-  #     Docsmith::Document.find_or_create_by!(subject: article_instance)
-  #   subject_type / subject_id link back to the originating record.
+  # A versioned document: standalone, or the shadow of a Versionable record (subject).
   class Document < ActiveRecord::Base
     self.table_name = "docsmith_documents"
 
@@ -30,9 +23,7 @@ module Docsmith
       document_versions.last
     end
 
-    # Find or create the shadow Document for an existing AR record.
-    # @param record [ActiveRecord::Base]
-    # @param field [Symbol, nil] ignored — content_field comes from class config
+    # @param field [Symbol, nil] ignored; content_field comes from class config
     # @return [Docsmith::Document]
     def self.from_record(record, field: nil)
       find_or_create_by!(subject: record) do |doc|

@@ -4,20 +4,14 @@ require "digest"
 
 module Docsmith
   module Comments
-    # Builds and migrates range anchors for inline comments.
-    # An anchor captures character offsets and a content hash of the selected text
-    # so the comment can be relocated when content changes between versions.
+    # Text ranges for inline comments, relocatable when the content changes.
     module Anchor
       ACTIVE   = "active"
       DRIFTED  = "drifted"
       ORPHANED = "orphaned"
 
-      # Builds anchor_data for a new range comment.
-      #
-      # @param content [String] the version content at comment time
-      # @param start_offset [Integer] character offset of selection start (inclusive)
-      # @param end_offset [Integer] character offset of selection end (exclusive)
-      # @return [Hash] anchor_data hash ready to store on the Comment
+      # @param end_offset [Integer] exclusive
+      # @return [Hash] anchor_data
       def self.build(content, start_offset:, end_offset:)
         anchored_text = content[start_offset...end_offset].to_s
         {

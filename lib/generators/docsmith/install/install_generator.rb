@@ -30,15 +30,8 @@ module Docsmith
 
       private
 
-      # Column type for JSON payload columns, chosen per adapter.
-      # PostgreSQL gets :jsonb (indexable); every other adapter gets :json,
-      # which MySQL and SQLite both support and which casts to Hash the same way.
-      # Reads the db config rather than the connection so generation works offline.
-      #
-      # Matches /postg/ rather than a "postgresql" prefix so PostgreSQL-derived
-      # adapters (postgis, postgresql_makara) still get jsonb.
-      #
-      # @return [String]
+      # Reads the db config, not the connection, so generating works offline.
+      # /postg/ also covers postgis and other PostgreSQL-derived adapters.
       def json_column_type
         ActiveRecord::Base.connection_db_config.adapter.to_s.match?(/postg/i) ? "jsonb" : "json"
       rescue StandardError

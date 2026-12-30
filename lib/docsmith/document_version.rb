@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 module Docsmith
-  # Immutable content snapshot. Table is docsmith_versions.
-  # Class name is DocumentVersion (not Version) to avoid colliding with
-  # lib/docsmith/version.rb which holds the Docsmith::VERSION constant.
+  # Immutable snapshot. Not named Version because version.rb holds Docsmith::VERSION.
   class DocumentVersion < ActiveRecord::Base
     self.table_name = "docsmith_versions"
 
@@ -35,12 +33,9 @@ module Docsmith
               .last
     end
 
-    # Renders this version's content in the given output format.
-    #
     # @param format [Symbol] :html or :json
-    # @param options [Hash] passed through to the renderer
+    # @param options [Hash] passed to the renderer
     # @return [String]
-    # @raise [ArgumentError] for unknown formats
     def render(format, **options)
       case format.to_sym
       when :html then Rendering::HtmlRenderer.new.render(self, **options)
@@ -49,16 +44,11 @@ module Docsmith
       end
     end
 
-    # The JSON export envelope as a Hash, for embedding in a larger API response
-    # without a JSON round-trip. Same shape as render(:json).
-    #
-    # Note this is deliberately NOT `as_json`. DocumentVersion is an
-    # ActiveRecord::Base, and overriding as_json would silently change what
-    # `render json: @version` returns for every app already relying on standard
-    # attribute serialization.
+    # The render(:json) envelope as a Hash. Not as_json, which would change what
+    # `render json: @version` returns in existing apps.
     #
     # @param options [Hash] :include_parsed adds "data" with the parsed document
-    # @return [Hash] string-keyed, JSON-ready
+    # @return [Hash]
     # @raise [Docsmith::InvalidJsonContent] if :include_parsed is set and content does not parse
     def export(**options)
       Rendering::JsonRenderer.new.to_h(self, **options)

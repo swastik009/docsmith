@@ -2,17 +2,9 @@
 
 module Docsmith
   module Comments
-    # Service object for creating and resolving comments on document versions.
     class Manager
       class << self
-        # Adds a comment to a specific version of a document.
-        #
-        # @param document [Docsmith::Document]
-        # @param version_number [Integer]
-        # @param body [String]
-        # @param author [Object] polymorphic author record
-        # @param anchor [Hash, nil] { start_offset:, end_offset: } for inline range comments
-        # @param parent [Comments::Comment, nil] parent comment for threading
+        # @param anchor [Hash, nil] { start_offset:, end_offset: } for an inline comment
         # @return [Comments::Comment]
         # @raise [ActiveRecord::RecordNotFound] if version_number does not exist
         def add!(document, version_number:, body:, author:, anchor: nil, parent: nil)
@@ -48,10 +40,6 @@ module Docsmith
           comment
         end
 
-        # Marks a comment as resolved.
-        #
-        # @param comment [Comments::Comment]
-        # @param by [Object] polymorphic resolver record
         # @return [Comments::Comment]
         def resolve!(comment, by:)
           comment.update!(resolved: true, resolved_by: by, resolved_at: Time.current)

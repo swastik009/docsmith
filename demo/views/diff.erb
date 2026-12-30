@@ -17,7 +17,7 @@
 </div>
 
 <div class="card" style="overflow-x:auto">
-  <h2>Line diff (HTML render)</h2>
+  <h2>HTML diff</h2>
   <% html = @diff.to_html %>
   <% if html.strip.empty? %>
     <p style="color:#888;font-size:13px">Versions are identical.</p>
@@ -32,9 +32,6 @@
   <p style="color:#666;font-size:12px;margin-top:8px">
     Served raw at
     <a href="/articles/<%= @article.id %>/diff.json?from=<%= @from %>&amp;to=<%= @to %>">diff.json</a>
-    — a <strong>nested</strong> payload, the shape third-party clients consume.
-    Before <code>Diff::Result#as_json</code> existed, the <code>diff</code> key there
-    lost <code>stats</code> and emitted <code>line</code> instead of
-    <code>position</code>.
+    — the diff nested in a larger API payload.
   </p>
 </div>

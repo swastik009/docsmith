@@ -1,19 +1,13 @@
 # frozen_string_literal: true
 
 module Docsmith
-  # Service object for all version lifecycle operations.
-  # The Versionable mixin delegates here after resolving the shadow document.
-  # Always receives a Docsmith::Document instance.
+  # Version operations on a Docsmith::Document. Versionable delegates here.
   module VersionManager
     # Snapshot document.content as a new version.
     #
     # Returns nil if the content matches the latest version, unless that version
     # is an anonymous auto-save and this call supplies an author or summary.
     #
-    # @param document [Docsmith::Document]
-    # @param author [Object, nil]
-    # @param summary [String, nil]
-    # @param config [Hash] resolved config
     # @return [Docsmith::DocumentVersion, nil]
     def self.save!(document, author:, summary: nil, config: nil)
       content = document.content.to_s
@@ -30,10 +24,7 @@ module Docsmith
     # Restore a previous version by creating a new version with its content.
     # Fires :version_restored (not :version_created). Never mutates existing versions.
     #
-    # @param document [Docsmith::Document]
     # @param version [Integer] version_number to restore from
-    # @param author [Object, nil]
-    # @param config [Hash] resolved config
     # @return [Docsmith::DocumentVersion] the new version
     # @raise [Docsmith::VersionNotFound]
     def self.restore!(document, version:, author:, config: nil)
@@ -49,10 +40,8 @@ module Docsmith
 
     # Tag a specific version with a name unique to this document.
     #
-    # @param document [Docsmith::Document]
     # @param version [Integer] version_number to tag
     # @param name [String] unique per document
-    # @param author [Object, nil]
     # @return [Docsmith::VersionTag]
     # @raise [Docsmith::VersionNotFound]
     # @raise [Docsmith::TagAlreadyExists]

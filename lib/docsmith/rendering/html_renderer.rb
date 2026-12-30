@@ -5,56 +5,38 @@ require "json"
 
 module Docsmith
   module Rendering
-    # Renders a DocumentVersion's content as an HTML string.
-    # Markdown is shown pre-formatted (no external gem dependency).
-    # JSON is pretty-printed inside a pre block.
-    # html content passes through Docsmith.configuration.html_sanitizer.
-    # Subclass and override #render to plug in a markdown gem (e.g. redcarpet).
+    # Markdown and JSON are shown as escaped source. HTML goes through
+    # Configuration#html_sanitizer.
     class HtmlRenderer
       # @param version [Docsmith::DocumentVersion]
-      # @param options [Hash] unused in Phase 2; available for subclasses
-      # @return [String] HTML representation of the version content
-      def render(version, **options)
-        content      = version.content.to_s
-        content_type = version.content_type.to_s
+      # @return [String]
+      def render(version, **_options)
+        content = version.content.to_s
 
-        case content_type
-        when "html"
-          sanitize_html(content)
-        when "markdown"
-          "<pre class=\"docsmith-markdown\">#{CGI.escapeHTML(content)}</pre>"
-        when "json"
-          pretty = JSON.pretty_generate(JSON.parse(content))
-          "<pre class=\"docsmith-json\">#{CGI.escapeHTML(pretty)}</pre>"
-        else
-          "<pre>#{CGI.escapeHTML(content)}</pre>"
+        case version.content_type.to_s
+        when "html"     then sanitize_html(content)
+        when "markdown" then pre(content, "docsmith-markdown")
+        when "json"     then pre(JSON.pretty_generate(JSON.parse(content)), "docsmith-json")
+        else pre(content)
         end
       rescue JSON::ParserError
-        "<pre>#{CGI.escapeHTML(content)}</pre>"
+        pre(content)
       end
 
       private
 
-      # Stored HTML is untrusted input. Returning it verbatim is stored XSS, so
-      # that only happens when the host app explicitly asks for it.
-      # See Docsmith::Configuration#html_sanitizer for the three modes.
-      #
-      # @param content [String] raw stored HTML
-      # @return [String]
+      def pre(text, css_class = nil)
+        %(<pre#{%( class="#{css_class}") if css_class}>#{CGI.escapeHTML(text)}</pre>)
+      end
+
       def sanitize_html(content)
         sanitizer = Docsmith.configuration.html_sanitizer
+        return pre(content, "docsmith-html") if sanitizer.nil?
+        return content if sanitizer == :unsafe_raw
+        return sanitizer.call(content).to_s if sanitizer.respond_to?(:call)
 
-        case sanitizer
-        when :unsafe_raw       then content
-        when nil               then "<pre class=\"docsmith-html\">#{CGI.escapeHTML(content)}</pre>"
-        else
-          raise Docsmith::InvalidHtmlSanitizer, <<~MSG unless sanitizer.respond_to?(:call)
-            html_sanitizer must respond to #call, or be :unsafe_raw or nil.
-            Got: #{sanitizer.inspect}
-          MSG
-
-          sanitizer.call(content).to_s
-        end
+        raise Docsmith::InvalidHtmlSanitizer,
+          "html_sanitizer must respond to #call, or be :unsafe_raw or nil. Got: #{sanitizer.inspect}"
       end
     end
   end

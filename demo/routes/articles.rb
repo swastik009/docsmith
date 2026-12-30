@@ -30,8 +30,7 @@ module Demo
 
     post "/articles/:id/versions" do
       article = Article.find(params[:id])
-      article.update_column(:body, params[:body])
-      article.send(:_docsmith_document).update_column(:content, params[:body])
+      article.update!(body: params[:body])
       author = User.first
       v = article.save_version!(author: author, summary: params[:summary].presence || nil)
       redirect "/articles/#{article.id}" + (v.nil? ? "?notice=unchanged" : "")
@@ -64,10 +63,7 @@ module Demo
       JSON.pretty_generate(version.export(include_parsed: params[:parsed] == "1"))
     end
 
-    # A deliberately NESTED payload. This is the shape third-party clients actually
-    # consume, and the one that used to differ from `result.to_json`: before
-    # Diff::Result#as_json existed, the "diff" key below came out with no "stats"
-    # and with "line" instead of "position".
+    # A diff nested in a larger API payload.
     get "/articles/:id/diff.json" do
       content_type :json
       article = Article.find(params[:id])
