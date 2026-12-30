@@ -23,12 +23,19 @@ module Docsmith
       document_versions.last
     end
 
+    # Finds or creates the record's document. Creation locks the record's row so
+    # concurrent first saves cannot create two.
     # @param field [Symbol, nil] ignored; content_field comes from class config
     # @return [Docsmith::Document]
     def self.from_record(record, field: nil)
-      find_or_create_by!(subject: record) do |doc|
-        doc.content_type = "markdown"
-        doc.title = record.respond_to?(:title) ? record.title.to_s : record.class.name
+      find_by(subject: record) || transaction do
+        klass = record.class
+        klass.unscoped.lock.where(klass.primary_key => record.id).pick(klass.primary_key)
+        find_or_create_by!(subject: record) do |doc|
+          config = klass.try(:docsmith_resolved_config) || Configuration.resolve({}, Docsmith.configuration)
+          doc.content_type = config[:content_type].to_s
+          doc.title        = record.respond_to?(:title) ? record.title.to_s : klass.name
+        end
       end
     end
   end

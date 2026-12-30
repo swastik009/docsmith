@@ -32,6 +32,8 @@ All notable changes to this project will be documented here.
 - `migrate_comments!` dropped replies, duplicated comments when re-run, and could attach a
   comment to the wrong occurrence of a repeated word.
 - `record.dup` wrote into the original record's history.
+- `Document.from_record` always set `content_type` to markdown, ignoring the configuration.
+  Documents it already created keep the wrong type.
 
 ### Removed
 
