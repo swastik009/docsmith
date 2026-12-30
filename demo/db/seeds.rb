@@ -16,7 +16,6 @@ if Page.none?
   page = Page.create!(title: "Untrusted HTML Sample", body: XSS_DEMO_HTML)
   page.save_version!(author: User.first, summary: "Initial draft")
 
-  page.update_column(:body, XSS_DEMO_HTML.sub("up 12%", "up 18%"))
-  page.send(:_docsmith_document).update_column(:content, page.body)
+  page.update!(body: XSS_DEMO_HTML.sub("up 12%", "up 18%"))
   page.save_version!(author: User.first, summary: "Corrected the revenue figure")
 end

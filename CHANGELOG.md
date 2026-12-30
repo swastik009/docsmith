@@ -38,7 +38,8 @@ All notable changes to this project will be documented here.
 ### Removed
 
 - `config.table_prefix`, which never did anything. Setting it now only warns.
-- `AutoSave.call` and the unused `branch`, `conflicts` and `merge_result` event fields.
+- Unused internals: `AutoSave.call`, `Events::HookRegistry`, and the `branch`, `conflicts` and
+  `merge_result` event fields.
 
 ## [0.2.0] - 2026-07-26
 

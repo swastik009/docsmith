@@ -2,17 +2,8 @@
 
 module Docsmith
   module Events
-    # Immutable payload for all Docsmith events.
-    # Fields on every event: record, document, version, author.
-    # Extra fields by event:
-    #   version_restored → from_version
-    #   version_tagged   → tag_name
-    #   comment_added/orphaned → comment
-    Event = Struct.new(
-      :record, :document, :version, :author,
-      :from_version, :tag_name,
-      :comment,
-      keyword_init: true
-    )
+    # from_version is set on version_restored, tag_name on version_tagged,
+    # comment on the comment_* events.
+    Event = Struct.new(:record, :document, :version, :author, :from_version, :tag_name, :comment, keyword_init: true)
   end
 end

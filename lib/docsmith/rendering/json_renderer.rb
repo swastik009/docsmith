@@ -4,37 +4,17 @@ require "json"
 
 module Docsmith
   module Rendering
-    # Renders a DocumentVersion as a JSON export envelope.
-    #
-    # One shape for every content_type. Before 0.2.0 this returned two
-    # incompatible schemas — a bare pretty-printed document for content_type
-    # "json", an envelope for everything else — so no client could parse it
-    # generically.
-    #
-    # "content" is always the exact stored string, byte for byte. This is a
-    # versioning gem: an export that re-formatted the snapshot would not match
-    # what was versioned, and a client diffing two exports locally would get
-    # different results than the gem's own diff.
-    #
-    # Pass include_parsed: true to additionally receive the parsed document under
-    # "data". That is the only code path that parses, so the default export
-    # cannot fail on malformed content.
+    # One envelope for every content type. "content" is the exact stored string,
+    # so an export always matches what was versioned.
     class JsonRenderer
-      # @param version [Docsmith::DocumentVersion]
-      # @param include_parsed [Boolean] add "data" with the parsed document (json only)
-      # @return [String] JSON representation of the version
+      # @return [String]
       def render(version, include_parsed: false, **_options)
         to_h(version, include_parsed: include_parsed).to_json
       end
 
-      # The canonical envelope, and the single source of truth for its shape.
+      # The author is type and id only: the gem cannot know which of its fields are private.
       #
-      # author is emitted as type/id only. The gem cannot know the host app's
-      # author class, which fields it exposes, or which of them are personal
-      # data, so it never serializes the record itself.
-      #
-      # @param version [Docsmith::DocumentVersion]
-      # @param include_parsed [Boolean]
+      # @param include_parsed [Boolean] add "data" with the parsed document (json only)
       # @return [Hash] string-keyed, JSON-ready
       # @raise [Docsmith::InvalidJsonContent] if include_parsed is set and content does not parse
       def to_h(version, include_parsed: false, **_options)
@@ -57,7 +37,6 @@ module Docsmith
 
       private
 
-      # @return [Hash, nil]
       def author_for(version)
         return nil if version.author_type.nil? && version.author_id.nil?
 

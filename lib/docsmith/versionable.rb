@@ -22,9 +22,7 @@ module Docsmith
     end
 
     module ClassMethods
-      # Configure per-class Docsmith options. All keys optional.
-      # Unset keys fall through to global config then gem defaults.
-      # @yield block evaluated on a Docsmith::ClassConfig instance
+      # Unset keys fall through to Docsmith.configure, then gem defaults.
       # @return [Docsmith::ClassConfig]
       def docsmith_config(&block)
         @_docsmith_class_config ||= Docsmith::ClassConfig.new
@@ -32,7 +30,6 @@ module Docsmith
         @_docsmith_class_config
       end
 
-      # @return [Hash] fully resolved config (read-time resolution)
       def docsmith_resolved_config
         Docsmith::Configuration.resolve(
           @_docsmith_class_config&.settings || {},
@@ -41,15 +38,11 @@ module Docsmith
       end
     end
 
-    # Create a new DocumentVersion snapshot of this record's content.
-    # Returns nil if content is identical to the latest version, unless that
-    # version is an anonymous auto-save and an author or summary is given.
-    # Raises Docsmith::InvalidContentField if content_field returns a non-String
-    # and no content_extractor is configured.
+    # Snapshots the current content. Returns nil if it matches the latest version,
+    # unless that is an anonymous auto-save and an author or summary is given.
     #
-    # @param author [Object, nil]
-    # @param summary [String, nil]
     # @return [Docsmith::DocumentVersion, nil]
+    # @raise [Docsmith::InvalidContentField] if the content is not a String
     def save_version!(author:, summary: nil)
       _sync_docsmith_content!
       Docsmith::VersionManager.save!(
@@ -64,7 +57,6 @@ module Docsmith
     # unchanged, or the debounce window has not elapsed. In the last case the edit
     # is held on the document and versioned before anything overwrites it.
     #
-    # @param author [Object, nil]
     # @return [Docsmith::DocumentVersion, nil]
     def auto_save_version!(author: nil)
       config = self.class.docsmith_resolved_config
@@ -87,18 +79,15 @@ module Docsmith
       _docsmith_document.current_version
     end
 
-    # @param number [Integer] 1-indexed version_number
     # @return [Docsmith::DocumentVersion, nil]
     def version(number)
-      _docsmith_document.document_versions.find_by(version_number: number)
+      versions.find_by(version_number: number)
     end
 
     # Restore to a previous version. Creates a new version with the old content.
     # A debounced edit that has no version yet is versioned first, not lost.
     # Never mutates existing versions.
     #
-    # @param number [Integer] version_number to restore from
-    # @param author [Object, nil]
     # @return [Docsmith::DocumentVersion]
     # @raise [Docsmith::VersionNotFound]
     def restore_version!(number, author:)
@@ -112,109 +101,62 @@ module Docsmith
       end
     end
 
-    # Tag a specific version. Names are unique per document.
-    # @param number [Integer] version_number to tag
-    # @param name [String]
-    # @param author [Object, nil]
+    # Names are unique per document.
     # @return [Docsmith::VersionTag]
     def tag_version!(number, name:, author:)
       Docsmith::VersionManager.tag!(
         _docsmith_document, version: number, name: name, author: author)
     end
 
-    # @param tag_name [String]
     # @return [Docsmith::DocumentVersion, nil]
     def tagged_version(tag_name)
-      tag = _docsmith_document.version_tags.find_by(name: tag_name)
-      tag&.version
+      _docsmith_document.version_tags.find_by(name: tag_name)&.version
     end
 
-    # @param number [Integer] version_number
     # @return [Array<String>] tag names on that version
     def version_tags(number)
-      ver = version(number)
-      return [] unless ver
-      ver.version_tags.pluck(:name)
+      version(number)&.version_tags&.pluck(:name) || []
     end
 
-    # Computes a diff from version N to the current (latest) version.
-    #
-    # @param version_number [Integer]
+    # Diff from a version to the latest one.
     # @return [Docsmith::Diff::Result]
-    # @raise [ActiveRecord::RecordNotFound] if version_number does not exist
+    # @raise [ActiveRecord::RecordNotFound] if the version does not exist
     def diff_from(version_number)
-      doc    = _docsmith_document
-      v_from = Docsmith::DocumentVersion.find_by!(document: doc, version_number: version_number)
-      v_to   = Docsmith::DocumentVersion.where(document_id: doc.id).order(version_number: :desc).first!
-      Docsmith::Diff.between(v_from, v_to)
+      Docsmith::Diff.between(versions.find_by!(version_number: version_number), versions.reorder(version_number: :desc).first!)
     end
 
-    # Computes a diff between two named versions.
-    #
-    # @param from_version [Integer]
-    # @param to_version [Integer]
     # @return [Docsmith::Diff::Result]
     # @raise [ActiveRecord::RecordNotFound] if either version does not exist
     def diff_between(from_version, to_version)
-      doc    = _docsmith_document
-      v_from = Docsmith::DocumentVersion.find_by!(document: doc, version_number: from_version)
-      v_to   = Docsmith::DocumentVersion.find_by!(document: doc, version_number: to_version)
-      Docsmith::Diff.between(v_from, v_to)
+      Docsmith::Diff.between(versions.find_by!(version_number: from_version), versions.find_by!(version_number: to_version))
     end
 
-    # Adds a comment to a specific version of this document.
-    #
-    # @param version [Integer] version_number
-    # @param body [String]
-    # @param author [Object] polymorphic author
-    # @param anchor [Hash, nil] { start_offset:, end_offset: } for inline range comments
-    # @param parent [Comments::Comment, nil] parent comment for threading
+    # @param anchor [Hash, nil] { start_offset:, end_offset: } for an inline comment
+    # @param parent [Comments::Comment, nil] the comment being replied to
     # @return [Docsmith::Comments::Comment]
     def add_comment!(version:, body:, author:, anchor: nil, parent: nil)
-      Comments::Manager.add!(
-        _docsmith_document,
-        version_number: version,
-        body:           body,
-        author:         author,
-        anchor:         anchor,
-        parent:         parent
-      )
+      Comments::Manager.add!(_docsmith_document, version_number: version, body: body,
+                                                 author: author, anchor: anchor, parent: parent)
     end
 
-    # Returns all comments across all versions of this document.
-    #
-    # @return [ActiveRecord::Relation<Docsmith::Comments::Comment>]
+    # @return [ActiveRecord::Relation<Docsmith::Comments::Comment>] on all versions
     def comments
-      doc = _docsmith_document
-      Comments::Comment.joins(:version)
-                       .where(docsmith_versions: { document_id: doc.id })
+      Comments::Comment.joins(:version).where(docsmith_versions: { document_id: _docsmith_document.id })
     end
 
-    # Returns comments on a specific version, optionally filtered by anchor type.
-    #
-    # @param version [Integer] version_number
-    # @param type [Symbol, nil] :document or :range to filter; nil = all
+    # @param type [Symbol, nil] :document or :range; nil for both
     # @return [ActiveRecord::Relation<Docsmith::Comments::Comment>]
     def comments_on(version:, type: nil)
-      doc = _docsmith_document
-      dv  = Docsmith::DocumentVersion.find_by!(document: doc, version_number: version)
-      rel = Comments::Comment.where(version: dv)
-      rel = rel.where(anchor_type: type.to_s) if type
-      rel
+      found = Comments::Comment.where(version: versions.find_by!(version_number: version))
+      type ? found.where(anchor_type: type.to_s) : found
     end
 
-    # Returns all unresolved comments across all versions.
-    #
-    # @return [ActiveRecord::Relation<Docsmith::Comments::Comment>]
+    # @return [ActiveRecord::Relation<Docsmith::Comments::Comment>] on all versions
     def unresolved_comments
       comments.merge(Comments::Comment.unresolved)
     end
 
-    # Migrates top-level comments from one version to another.
-    #
-    # @param from [Integer] source version_number
-    # @param to [Integer] target version_number
-    # @return [void]
+    # Copies comment threads to another version. Safe to re-run.
     def migrate_comments!(from:, to:)
       Comments::Migrator.migrate!(_docsmith_document, from: from, to: to)
     end

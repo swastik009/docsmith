@@ -1,10 +1,7 @@
 # frozen_string_literal: true
 
 module Demo
-  # Demonstrates how Docsmith renders stored HTML under each html_sanitizer mode.
-  #
-  # Stored HTML is untrusted input: before 0.2.0 render(:html) returned it
-  # verbatim, which is stored XSS whenever the content came from a user.
+  # Shows how stored HTML renders under each html_sanitizer mode.
   class Pages < Sinatra::Base
     set :views, File.expand_path("../../views", __FILE__)
 
@@ -39,8 +36,7 @@ module Demo
 
     post "/pages/:id/versions" do
       page = Page.find(params[:id])
-      page.update_column(:body, params[:body])
-      page.send(:_docsmith_document).update_column(:content, params[:body])
+      page.update!(body: params[:body])
       page.save_version!(author: User.first, summary: params[:summary].presence || nil)
       redirect "/pages/#{page.id}"
     end

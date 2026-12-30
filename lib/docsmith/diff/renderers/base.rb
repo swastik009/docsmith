@@ -6,41 +6,19 @@ require "cgi"
 module Docsmith
   module Diff
     module Renderers
-      # Line-level diff renderer, and the base for the format-aware parsers.
+      # Diffs by line, and does the grouping, offsets and HTML for every content
+      # type. Subclasses only override #tokenize.
       #
-      # Subclasses override #tokenize only. All grouping, offset arithmetic, and
-      # HTML rendering lives here, so every content type produces the same edit
-      # structure and only the token boundaries differ.
-      #
-      # An edit is a contiguous run of changes collapsed into one entry:
-      #
-      #   { type: :replace,
-      #     old:  { start: 0, end: 11, line: 1, column: 1, text: "my document" },
-      #     new:  { start: 0, end: 30, line: 1, column: 1, text: "<h1>..." } }
-      #
-      # Both sides are always present. A pure insertion carries a zero-width old
-      # span at the insertion point; a pure deletion a zero-width new span. Every
-      # edit therefore has identical keys, and offsets on the two sides never
-      # share a coordinate space.
-      #
-      # `text` is sliced straight out of the source between the run's offsets, so
-      # whitespace the tokenizer discarded is preserved verbatim and both
-      # documents round-trip exactly.
+      # An edit is a contiguous run of changes with both sides always present; a
+      # pure insertion or deletion has a zero-width span on the other side.
       class Base
-        # Actions that consume a token from the old side / the new side.
+        # Diff::LCS actions that consume a token on each side.
         OLD_SIDE = %w[- !].freeze
         NEW_SIDE = %w[+ !].freeze
 
-        # Splits content into [text, start_offset] pairs. Lines here, excluding
-        # the newline itself. Override in subclasses for other content types.
-        #
-        # The newline is deliberately not part of the token: including it made
-        # appending a line report the *previous* line as changed, because that
-        # line gained a trailing newline. Empty lines are preserved as empty
-        # tokens so that blank-line changes are still detected.
-        #
-        # @param content [String]
-        # @return [Array<Array(String, Integer)>]
+        # Lines without their newline, otherwise appending a line would mark the
+        # previous one as changed.
+        # @return [Array<Array(String, Integer)>] [token, start_offset] pairs
         def tokenize(content)
           offset = 0
           content.to_s.split("\n", -1).map do |line|
@@ -50,11 +28,7 @@ module Docsmith
           end
         end
 
-        # Computes grouped edits between two content strings.
-        #
-        # @param old_content [String]
-        # @param new_content [String]
-        # @return [Array<Hash>] edit hashes with :type, :old and :new
+        # @return [Array<Hash>] edits, see Diff::Result#changes
         def compute(old_content, new_content)
           old_content = old_content.to_s
           new_content = new_content.to_s
@@ -77,12 +51,8 @@ module Docsmith
           edits
         end
 
-        # Renders edits as HTML, inside the unchanged text when both contents are given.
-        #
-        # @param edits [Array<Hash>]
-        # @param old_content [String, nil]
-        # @param new_content [String, nil]
-        # @return [String] HTML string
+        # Shows edits inside the unchanged text when both contents are given.
+        # @return [String]
         def render_html(edits, old_content = nil, new_content = nil)
           body = if old_content && new_content
                    in_context(edits, old_content, new_content)
@@ -128,8 +98,6 @@ module Docsmith
           %(<del class="docsmith-deletion">#{CGI.escapeHTML(text.to_s)}</del>)
         end
 
-        # Collects every match with its start offset. scan sets Regexp.last_match
-        # per iteration when a block is given.
         def scan_with_offsets(content, pattern)
           matches = []
           content.to_s.scan(pattern) { matches << [::Regexp.last_match(0), ::Regexp.last_match.begin(0)] }
@@ -154,8 +122,7 @@ module Docsmith
           :replace
         end
 
-        # @param indexes [Array<Integer>] token indexes this run touches on this side
-        # @param fallback_index [Integer] token index to anchor a zero-width span at
+        # Zero-width at fallback_index when this side has no tokens in the run.
         def span(content, tokens, indexes, fallback_index)
           if indexes.empty?
             start  = token_start(tokens, fallback_index, content)
@@ -170,7 +137,6 @@ module Docsmith
           { start: start, end: finish, line: line, column: column, text: content[start...finish].to_s }
         end
 
-        # Character offset a token begins at; end of content when past the last token.
         def token_start(tokens, index, content)
           index < tokens.length ? tokens[index][1] : content.length
         end
